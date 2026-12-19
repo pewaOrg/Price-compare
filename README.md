@@ -13,6 +13,7 @@ Default delivery country is **Belgium**; switch to the Netherlands, Luxembourg, 
 | **MediaMarkt** | Same | BE only. Shipping fee shown as "?" (check at checkout). |
 | **Alternate** | Same | BE. Shipping fee shown as "?". |
 | **Tweakers Pricewatch** | Comparison site, reads the product's lowest price | Open the link for the full list of shops and their shipping. |
+| **idealo.de** | German comparison site, reads the product's lowest price | Searched for every delivery country. Prices are from German shops, and not all of them ship abroad, so check delivery on the offer page. |
 | **Amazon EU** (Hagglezon-style) | Finds the product (ASIN) on your local Amazon, then checks the same ASIN on amazon.com.be / .nl / .de / .fr / .it / .es | Shipping rules per store to BE/NL, for items sold and shipped by Amazon. Each row links to Hagglezon. |
 | **Google Shopping** | Through [SerpApi](https://serpapi.com/google-shopping-api) | Optional. Needs an API key; the free plan has 250 searches/month. Broadest coverage. |
 

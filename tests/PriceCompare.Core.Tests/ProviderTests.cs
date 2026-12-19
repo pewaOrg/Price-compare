@@ -16,6 +16,8 @@ public static class ProviderTests
         var catalog = ShopCatalog.LoadDefault();
         Assert.True(catalog.Shops.Count >= 5);
         Assert.True(catalog.Shops.Any(s => s.IsAggregator));
+        Assert.True(catalog.Shops.Single(s => s.Id == "idealo-de").ServesCountry("BE"));
+        Assert.True(catalog.Shops.Single(s => s.Id == "idealo-de").ServesCountry("DE"));
         Assert.True(catalog.Amazon.Stores.Count >= 4);
         Assert.Equal("amazon.com.be", ShopDefinition.Lookup(catalog.Amazon.SearchStore, "BE"));
         Assert.Equal("amazon.de", ShopDefinition.Lookup(catalog.Amazon.SearchStore, "LU"));
@@ -53,6 +55,8 @@ public static class ProviderTests
                 "<a href=\"https://www.alternate.be/Logitech/MX-Master-3S/html/product/1823456\">", "https://www.alternate.be/Logitech/MX-Master-3S/html/product/1823456"),
             ("tweakers", "https://tweakers.net/pricewatch/zoeken/?keyword=x",
                 "<a href=\"https://tweakers.net/pricewatch/1851742/logitech-mx-master-3s-grafiet.html\">", "https://tweakers.net/pricewatch/1851742/logitech-mx-master-3s-grafiet.html"),
+            ("idealo-de", "https://www.idealo.de/preisvergleich/MainSearchProductCategory.html?q=x",
+                "<a href=\"/preisvergleich/OffersOfProduct/201853413_-mx-master-3s-logitech.html\">", "https://www.idealo.de/preisvergleich/OffersOfProduct/201853413_-mx-master-3s-logitech.html"),
         ];
 
         foreach (var (id, baseUrl, html, expected) in cases)

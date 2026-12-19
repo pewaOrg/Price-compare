@@ -75,6 +75,17 @@
       },
       "productLinkPattern": "href=\"((?:https://tweakers\\.net)?/pricewatch/\\d+/[^\"?#/]+\\.html)\"",
       "notes": "Comparison site: lists the lowest price across BE/NL shops. Open the link for the full shop list incl. shipping."
+    },
+    {
+      "id": "idealo-de",
+      "name": "idealo.de",
+      "isAggregator": true,
+      "maxProducts": 2,
+      "searchUrls": {
+        "*": "https://www.idealo.de/preisvergleich/MainSearchProductCategory.html?q={query}"
+      },
+      "productLinkPattern": "href=\"((?:https://www\\.idealo\\.de)?/preisvergleich/OffersOfProduct/\\d+_[^\"?#]+\\.html)\"",
+      "notes": "German comparison site. Prices are from German shops; not every shop delivers outside Germany, so check delivery to your country on the offer page."
     }
   ],
 
