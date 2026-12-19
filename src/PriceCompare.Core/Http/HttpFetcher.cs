@@ -47,10 +47,22 @@ public sealed class HttpFetcher : IHttpFetcher, IDisposable
             MaxResponseContentBufferSize = MaxResponseBytes,
         };
 
-        _client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", BrowserUserAgent);
-        _client.DefaultRequestHeaders.TryAddWithoutValidation(
-            "Accept",
-            "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7");
+        // Look like a normal Chrome navigation: HTTP/2 and the headers Chrome sends. Bot protection
+        // (Akamai, Cloudflare) scores plain HTTP/1.1 clients without these headers as bots.
+        _client.DefaultRequestVersion = HttpVersion.Version20;
+        _client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+
+        var headers = _client.DefaultRequestHeaders;
+        headers.TryAddWithoutValidation("User-Agent", BrowserUserAgent);
+        headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8");
+        headers.TryAddWithoutValidation("Upgrade-Insecure-Requests", "1");
+        headers.TryAddWithoutValidation("Sec-Ch-Ua", "\"Google Chrome\";v=\"131\", \"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"");
+        headers.TryAddWithoutValidation("Sec-Ch-Ua-Mobile", "?0");
+        headers.TryAddWithoutValidation("Sec-Ch-Ua-Platform", "\"Windows\"");
+        headers.TryAddWithoutValidation("Sec-Fetch-Dest", "document");
+        headers.TryAddWithoutValidation("Sec-Fetch-Mode", "navigate");
+        headers.TryAddWithoutValidation("Sec-Fetch-Site", "none");
+        headers.TryAddWithoutValidation("Sec-Fetch-User", "?1");
     }
 
     public async Task<string> GetStringAsync(Uri uri, string acceptLanguage, CancellationToken cancellationToken)

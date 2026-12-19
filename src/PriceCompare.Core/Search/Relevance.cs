@@ -24,9 +24,21 @@ public static class Relevance
         var spaced = " " + string.Join(' ', Tokenize(title)) + " ";
         var compact = spaced.Replace(" ", string.Empty);
 
-        var hits = tokens.Count(t => spaced.Contains(t, StringComparison.Ordinal) || compact.Contains(t, StringComparison.Ordinal));
+        bool Found(string t) => spaced.Contains(t, StringComparison.Ordinal) || compact.Contains(t, StringComparison.Ordinal);
+
+        // Model numbers ("5800x3d", "wh1000xm5", "rtx4070") identify the product: all of them must match,
+        // otherwise "Ryzen 7 9800X3D" would pass for a 5800X3D search.
+        if (tokens.Where(IsModelToken).Any(t => !Found(t)))
+        {
+            return false;
+        }
+
+        var hits = tokens.Count(Found);
         return hits >= Math.Ceiling(tokens.Count * RequiredShare);
     }
+
+    /// <summary>A token with digits that is long enough to be a model number (not "7" or "3s").</summary>
+    internal static bool IsModelToken(string token) => token.Length >= 4 && token.Any(char.IsDigit);
 
     internal static IEnumerable<string> Tokenize(string text)
     {

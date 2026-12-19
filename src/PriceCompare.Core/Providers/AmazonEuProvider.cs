@@ -63,6 +63,12 @@ public sealed partial class AmazonEuProvider(AmazonConfig config, IHttpFetcher h
         var asins = ExtractAsins(searchHtml).Take(Math.Clamp(config.MaxProducts, 1, 5)).ToList();
         if (asins.Count == 0)
         {
+            // A real results page (even with zero hits) is large; a tiny page is a bot check / "continue shopping" interstitial.
+            if (IsInterstitial(searchHtml))
+            {
+                throw new BlockedException("Amazon returned a bot-check page instead of results. Try again later.");
+            }
+
             return [];
         }
 
@@ -130,6 +136,9 @@ public sealed partial class AmazonEuProvider(AmazonConfig config, IHttpFetcher h
         // Use one title per ASIN so the same product reads the same across stores (local store title wins).
         return offers;
     }
+
+    internal static bool IsInterstitial(string html) =>
+        html.Length < 30_000 && !html.Contains("s-search-result", StringComparison.Ordinal);
 
     internal static IEnumerable<string> ExtractAsins(string html) =>
         AsinRx().Matches(html).Select(m => m.Groups[1].Value).Distinct();

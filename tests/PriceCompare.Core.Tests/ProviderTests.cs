@@ -188,6 +188,11 @@ public static class ProviderTests
         var http = new FakeFetcher().Add("https://www.amazon.de/s", "<form action=\"/errors/validateCaptcha\">");
         await Assert.ThrowsAsync<BlockedException>(() =>
             new AmazonEuProvider(config, http).SearchAsync(Ctx.For("x"), CancellationToken.None));
+
+        // Small interstitial without a captcha form ("click to continue shopping").
+        var http2 = new FakeFetcher().Add("https://www.amazon.de/s", "<html><body><a href=\"/\">Continue shopping</a></body></html>");
+        await Assert.ThrowsAsync<BlockedException>(() =>
+            new AmazonEuProvider(config, http2).SearchAsync(Ctx.For("x"), CancellationToken.None));
     }
 
     [Test]
@@ -197,6 +202,9 @@ public static class ProviderTests
         Assert.True(Relevance.Matches("mx master 3s", "Logitech MX-Master 3S"));
         Assert.True(Relevance.Matches("sony wh1000xm5", "Sony WH-1000XM5 zwart"));
         Assert.False(Relevance.Matches("logitech mx master 3s", "Muismat XL zwart"));
+        Assert.True(Relevance.Matches("amd ryzen 7 5800x3d", "Ryzen 7 5800X3D, 3,4 GHz (4,5 GHz Turbo Boost) socket AM4 processor"));
+        Assert.False(Relevance.Matches("amd ryzen 7 5800x3d", "AMD Ryzen 7 9800X3D"));
+        Assert.False(Relevance.Matches("amd ryzen 7 5800x3d", "AMD Ryzen 7 7800X3D"));
         Assert.True(Relevance.Matches("x", ""));
     }
 
