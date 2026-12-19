@@ -102,4 +102,6 @@ The core library has no Windows dependencies, so a web front end (ASP.NET Core) 
 
 ### CI
 
-`.github/workflows/build.yml` builds and tests on `windows-latest` and uploads `PriceCompare.exe` as an artifact. Pushing a tag such as `v0.1.0` also creates a GitHub release with the exe attached.
+`.github/workflows/build.yml` builds and tests on `windows-latest` and uploads `PriceCompare.exe` as an artifact.
+
+To publish a release: **Actions > build > Run workflow**, fill in a version such as `v0.1.0`, and run it. The workflow tags the commit and creates a GitHub release with the exe attached. Pushing a `v*` tag does the same.

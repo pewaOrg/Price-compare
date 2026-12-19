@@ -6,6 +6,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version to tag and publish, e.g. v0.1.0 (leave empty to only build)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -49,7 +54,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Runs for a pushed v* tag, or for a manual run with a version filled in.
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.version, 'v'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -63,5 +69,7 @@ jobs:
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.version || github.ref_name }}
+          target_commitish: ${{ github.sha }}
           files: dist/PriceCompare.exe
           generate_release_notes: true
