@@ -1,0 +1,73 @@
+name: live-search
+
+# Runs a real search from a GitHub Windows runner and publishes the results in the run summary.
+# Downloaded pages are kept as an artifact, to debug shop patterns.
+#
+# Start it from Actions > live-search > Run workflow, or push a branch named
+# live-search/<query-with-dashes>, e.g. live-search/amd-ryzen-7-5800x3d (delivery country BE).
+#
+# Note: runners use datacenter IPs (often in the US), so shops block or geo-redirect more than
+# on a home connection. A failure here doesn't always mean the app fails at home.
+
+on:
+  workflow_dispatch:
+    inputs:
+      query:
+        description: 'Product to search'
+        required: true
+        default: 'AMD Ryzen 7 5800X3D'
+      country:
+        description: 'Delivery country (BE, NL, LU, DE, FR)'
+        required: true
+        default: 'BE'
+  push:
+    branches: ['live-search/**']
+
+permissions:
+  contents: read
+
+jobs:
+  search:
+    runs-on: windows-latest
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Resolve query
+        shell: pwsh
+        env:
+          EVENT: ${{ github.event_name }}
+          IN_QUERY: ${{ inputs.query }}
+          IN_COUNTRY: ${{ inputs.country }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if ($env:EVENT -eq 'workflow_dispatch') {
+            $q = $env:IN_QUERY; $c = $env:IN_COUNTRY
+          } else {
+            $q = ($env:REF_NAME -replace '^live-search/', '') -replace '[-_]', ' '
+            $c = 'BE'
+          }
+          $q = $q -replace '[^\p{L}\p{N} .+/]', ''
+          $c = ($c -replace '[^A-Za-z]', '').ToUpperInvariant()
+          "QUERY=$q" >> $env:GITHUB_ENV
+          "COUNTRY=$c" >> $env:GITHUB_ENV
+
+      - name: Search
+        shell: pwsh
+        env:
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+        run: dotnet run --project src/PriceCompare.Cli -c Release -- --query "$env:QUERY" --country "$env:COUNTRY" --dump search-dump
+
+      - name: Upload pages and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-search-dump
+          path: search-dump
+          retention-days: 7

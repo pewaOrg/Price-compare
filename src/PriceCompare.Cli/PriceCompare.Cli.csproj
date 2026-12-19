@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Command-line search: same engine as the app, used for live smoke tests and debugging shop patterns. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>pricecompare-cli</AssemblyName>
+    <RootNamespace>PriceCompare.Cli</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PriceCompare.Core\PriceCompare.Core.csproj" />
+  </ItemGroup>
+
+</Project>
