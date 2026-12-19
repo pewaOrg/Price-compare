@@ -1,0 +1,136 @@
+// Price Compare shop catalog.
+// The app copies this file to %AppData%\PriceCompare\shops.json on first run. Edit that copy to
+// add shops, fix a search URL or product-link pattern when a site changes, or update shipping rules.
+//
+// How a shop is searched:
+//   1. open searchUrls[country] ({query} = your search text, URL-encoded)
+//   2. find product links with productLinkPattern (regex, group 1 = URL, relative URLs are fine)
+//   3. open the first N product pages and read their schema.org JSON-LD (price, stock, seller, shipping)
+//
+// shipping: per delivery country ("*" = any). No rule for a country = shop is skipped for that country.
+//   fee       standard shipping fee, null = unknown (shown as "?")
+//   freeFrom  free shipping from this order value
+//   freeIfSellerNot  marketplace partners include shipping in their price
+//
+// Shipping defaults were collected in December 2026 from the shops' own pages and bstore.be.
+// They are for standard home delivery of items sold by the shop itself. Verify before relying on them.
+{
+  "shops": [
+    {
+      "id": "bol",
+      "name": "bol.com",
+      "searchUrls": {
+        "BE": "https://www.bol.com/be/nl/s/?searchtext={query}",
+        "NL": "https://www.bol.com/nl/nl/s/?searchtext={query}"
+      },
+      "productLinkPattern": "href=\"((?:https://www\\.bol\\.com)?/(?:be|nl)/(?:nl|fr)/p/[^\"?#]+/\\d{6,}/?)",
+      "shipping": {
+        "BE": { "fee": 2.99, "freeFrom": 25, "freeIfSellerNot": "bol", "note": "Free from €25; partner prices include shipping" },
+        "NL": { "fee": 2.99, "freeFrom": 25, "freeIfSellerNot": "bol", "note": "Free from €25; partner prices include shipping" }
+      }
+    },
+    {
+      "id": "coolblue",
+      "name": "Coolblue",
+      "searchUrls": {
+        "BE": "https://www.coolblue.be/nl/zoeken?query={query}",
+        "NL": "https://www.coolblue.nl/zoeken?query={query}"
+      },
+      "productLinkPattern": "href=\"((?:https://www\\.coolblue\\.(?:be|nl))?(?:/(?:nl|fr))?/product/\\d+/[^\"?#]+\\.html)\"",
+      "shipping": {
+        "BE": { "fee": 0, "note": "Free standard delivery" },
+        "NL": { "fee": 0, "note": "Free standard delivery" }
+      }
+    },
+    {
+      "id": "mediamarkt-be",
+      "name": "MediaMarkt",
+      "searchUrls": {
+        "BE": "https://www.mediamarkt.be/nl/search.html?query={query}"
+      },
+      "productLinkPattern": "href=\"((?:https://www\\.mediamarkt\\.be)?/(?:nl|fr)/product/[^\"?#]+\\.html)\"",
+      "shipping": {
+        "BE": { "fee": null, "note": "Delivers in Belgium only; fee shown at checkout" }
+      }
+    },
+    {
+      "id": "alternate-be",
+      "name": "Alternate",
+      "searchUrls": {
+        "BE": "https://www.alternate.be/listing.xhtml?q={query}"
+      },
+      "productLinkPattern": "href=\"((?:https://www\\.alternate\\.be)?/[^\"?#]+/html/product/\\d+)\"",
+      "shipping": {
+        "BE": { "fee": null, "note": "Fee shown at checkout" }
+      }
+    },
+    {
+      "id": "tweakers",
+      "name": "Tweakers Pricewatch",
+      "isAggregator": true,
+      "maxProducts": 2,
+      "searchUrls": {
+        "BE": "https://tweakers.net/pricewatch/zoeken/?keyword={query}",
+        "NL": "https://tweakers.net/pricewatch/zoeken/?keyword={query}"
+      },
+      "productLinkPattern": "href=\"((?:https://tweakers\\.net)?/pricewatch/\\d+/[^\"?#/]+\\.html)\"",
+      "notes": "Comparison site: lists the lowest price across BE/NL shops. Open the link for the full shop list incl. shipping."
+    }
+  ],
+
+  "amazon": {
+    "enabled": true,
+    "maxProducts": 2,
+    "searchStore": {
+      "BE": "amazon.com.be",
+      "NL": "amazon.nl",
+      "DE": "amazon.de",
+      "FR": "amazon.fr",
+      "*": "amazon.de"
+    },
+    "stores": [
+      {
+        "domain": "amazon.com.be",
+        "shipping": {
+          "BE": { "fee": 2.49, "freeFrom": 20, "note": "Sold & shipped by Amazon" }
+        }
+      },
+      {
+        "domain": "amazon.nl",
+        "shipping": {
+          "BE": { "fee": 2.99, "freeFrom": 20, "note": "Sold & shipped by Amazon" },
+          "NL": { "fee": 2.99, "freeFrom": 20, "note": "Sold & shipped by Amazon" }
+        }
+      },
+      {
+        "domain": "amazon.de",
+        "shipping": {
+          "BE": { "fee": 3.49, "freeFrom": 39, "note": "Sold & shipped by Amazon" },
+          "NL": { "fee": 6.99, "note": "Sold & shipped by Amazon" },
+          "LU": { "fee": null },
+          "DE": { "fee": null, "freeFrom": 39 }
+        }
+      },
+      {
+        "domain": "amazon.fr",
+        "shipping": {
+          "BE": { "fee": null, "freeFrom": 25, "note": "Sold & shipped by Amazon" },
+          "LU": { "fee": null },
+          "FR": { "fee": null }
+        }
+      },
+      {
+        "domain": "amazon.it",
+        "shipping": {
+          "BE": { "fee": null, "note": "Weight-based fee" }
+        }
+      },
+      {
+        "domain": "amazon.es",
+        "shipping": {
+          "BE": { "fee": null, "note": "Weight-based fee" }
+        }
+      }
+    ]
+  }
+}

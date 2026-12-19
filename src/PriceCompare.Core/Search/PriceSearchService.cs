@@ -1,0 +1,98 @@
+using System.Diagnostics;
+using PriceCompare.Core.Config;
+using PriceCompare.Core.Models;
+using PriceCompare.Core.Providers;
+
+namespace PriceCompare.Core.Search;
+
+/// <summary>Runs all providers in parallel, each with its own time limit, and merges the results.</summary>
+public sealed class PriceSearchService(IEnumerable<IOfferProvider> providers)
+{
+    private readonly IReadOnlyList<IOfferProvider> _providers = providers.ToList();
+
+    public IReadOnlyList<IOfferProvider> Providers => _providers;
+
+    /// <param name="progress">Reports each provider as soon as it finishes (offers already filtered).</param>
+    public async Task<SearchOutcome> SearchAsync(
+        string query,
+        AppSettings settings,
+        IProgress<ProviderResult>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            throw new ArgumentException("Enter a search term.", nameof(query));
+        }
+
+        var context = new SearchContext(query.Trim(), Countries.Get(settings.Country), settings);
+        var active = _providers.Where(p => settings.IsProviderEnabled(p.Id)).ToList();
+
+        var results = await Task.WhenAll(active.Select(p => RunProviderAsync(p, context, progress, cancellationToken)))
+            .ConfigureAwait(false);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return new SearchOutcome(context.Query, context.Country, Merge(results.SelectMany(r => r.Offers)), results);
+    }
+
+    private static async Task<ProviderResult> RunProviderAsync(
+        IOfferProvider provider,
+        SearchContext context,
+        IProgress<ProviderResult>? progress,
+        CancellationToken cancellationToken)
+    {
+        ProviderResult result;
+        var stopwatch = Stopwatch.StartNew();
+
+        var reason = provider.CannotSearchReason(context);
+        if (reason is not null)
+        {
+            result = new ProviderResult(provider.Id, provider.Name, ProviderState.Skipped, [], TimeSpan.Zero, reason);
+        }
+        else
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(context.Settings.TimeoutSeconds, 5, 120)));
+
+            try
+            {
+                // Yield so a provider that does synchronous work up front can't block the others.
+                await Task.Yield();
+                var offers = await provider.SearchAsync(context, timeout.Token).ConfigureAwait(false);
+                var filtered = offers
+                    .Where(o => o.Price > 0)
+                    .Where(o => !context.Settings.HideUnrelatedResults || Relevance.Matches(context.Query, o.Title))
+                    .ToList();
+
+                result = new ProviderResult(provider.Id, provider.Name, ProviderState.Ok, filtered, stopwatch.Elapsed,
+                    filtered.Count == offers.Count ? null : $"{offers.Count - filtered.Count} unrelated hidden");
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                result = new ProviderResult(provider.Id, provider.Name, ProviderState.Cancelled, [], stopwatch.Elapsed);
+            }
+            catch (OperationCanceledException)
+            {
+                result = new ProviderResult(provider.Id, provider.Name, ProviderState.TimedOut, [], stopwatch.Elapsed,
+                    $"no answer within {context.Settings.TimeoutSeconds}s");
+            }
+            catch (Exception ex)
+            {
+                result = new ProviderResult(provider.Id, provider.Name, ProviderState.Failed, [], stopwatch.Elapsed, ex.Message);
+            }
+        }
+
+        progress?.Report(result);
+        return result;
+    }
+
+    /// <summary>Removes duplicates (same shop + same link) and sorts by total price, unknown shipping last on ties.</summary>
+    public static IReadOnlyList<Offer> Merge(IEnumerable<Offer> offers) =>
+        offers
+            .GroupBy(o => (Shop: o.Shop.Trim().ToLowerInvariant(), Url: o.Url?.GetLeftPart(UriPartial.Path) ?? o.Title))
+            .Select(g => g.OrderBy(o => o.Total).First())
+            .OrderBy(o => o.Total)
+            .ThenByDescending(o => o.ShippingKnown)
+            .ThenBy(o => o.Shop, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+}

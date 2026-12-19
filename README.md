@@ -1,0 +1,104 @@
+# Price Compare
+
+A Windows desktop app that searches several online shops at once and lists every offer with **price, shipping cost to your country and total**, cheapest first.
+
+Default delivery country is **Belgium**; switch to the Netherlands, Luxembourg, Germany or France from the toolbar or in Settings.
+
+## Sources
+
+| Source | How it works | Notes |
+|---|---|---|
+| **bol.com** | Search page, then schema.org JSON-LD on product pages | BE/NL. Free shipping from €25, else €2.99. Partner sellers include shipping in their price. |
+| **Coolblue** | Same | BE/NL. Free delivery. |
+| **MediaMarkt** | Same | BE only. Shipping fee shown as "?" (check at checkout). |
+| **Alternate** | Same | BE. Shipping fee shown as "?". |
+| **Tweakers Pricewatch** | Comparison site, reads the product's lowest price | Open the link for the full list of shops and their shipping. |
+| **Amazon EU** (Hagglezon-style) | Finds the product (ASIN) on your local Amazon, then checks the same ASIN on amazon.com.be / .nl / .de / .fr / .it / .es | Shipping rules per store to BE/NL, for items sold and shipped by Amazon. Each row links to Hagglezon. |
+| **Google Shopping** | Through [SerpApi](https://serpapi.com/google-shopping-api) | Optional. Needs an API key; the free plan has 250 searches/month. Broadest coverage. |
+
+All sources run in parallel, each with its own time limit. Results stream in as each source finishes. A coloured chip per source shows how it went; hover a red chip to see why it failed.
+
+## Using it
+
+1. Download `PriceCompare.exe` from the latest [release](../../releases) or from the artifact of the latest successful [build](../../actions/workflows/build.yml). It's a single self-contained file, so no .NET install is needed.
+2. Run it, type a product (model numbers work best) and press **Enter**.
+3. Double-click a row, or click **Open**, to go to the shop.
+
+**How to read the results**
+
+- **Total** = price + shipping to the selected country. The cheapest offer with a known shipping cost is highlighted in green.
+- **Shipping "?"** means the cost couldn't be determined; the total then shows `+ ?`. Hover the cell for details.
+- Results whose title doesn't contain most of your search words (accessories, unrelated items) are hidden. You can turn this off in Settings.
+
+## Settings
+
+Stored in `%AppData%\PriceCompare\`:
+
+- `settings.json`: country, sources on/off, time limit, products per shop. The SerpApi key is encrypted with Windows DPAPI for your user account and is never stored in plain text.
+- `shops.json`: the shop catalog (search URLs, product-link patterns, shipping rules). Created from the built-in default on first run.
+
+### Adding or fixing a shop
+
+Shops change their HTML now and then. Most fixes and new shops only need `shops.json` (**Settings > Open shops.json**), with no rebuild:
+
+```jsonc
+{
+  "id": "krefel",
+  "name": "Krëfel",
+  "searchUrls": { "BE": "https://www.krefel.be/nl/zoeken?q={query}" },
+  "productLinkPattern": "href=\"(/nl/p/[^\"?#]+)\"",
+  "shipping": { "BE": { "fee": 4.95, "freeFrom": 50 } }
+}
+```
+
+- `searchUrls`: per delivery country, or `"*"` for any. `{query}` is replaced by the URL-encoded search text.
+- `productLinkPattern`: a regex that finds product links on the search page. Group 1 is the URL (relative is fine).
+- `shipping`: per country. A country without a rule means the shop is skipped for that country. `fee: null` = unknown.
+- `isAggregator: true` for comparison sites where offers on the page belong to other sellers.
+
+The shop must publish schema.org `Product` JSON-LD on its product pages. Most large shops do, because Google uses it.
+
+**Restore default shops** in Settings brings back the built-in file (your old one is kept as `shops.json.bak`).
+
+## Limitations
+
+- **Scraping is best effort.** The product-link patterns in the default catalog follow each shop's known URL format, but they were not tested against the live sites during development. If a source keeps saying "nothing found", its pattern probably needs a tweak in `shops.json`.
+- **Bot checks.** Amazon and some shops sometimes answer with a CAPTCHA, especially after many searches in a row. The app reports this as a failed source; trying again later usually works. Google Shopping through SerpApi doesn't have this problem.
+- **Shipping rules are defaults** (collected December 2026) for standard home delivery of items sold by the shop itself. Prime, Select, bulky items and marketplace sellers can differ.
+- **Personal use.** Scraping may be against some shops' terms of service. The app makes a handful of requests per search, like a person browsing; don't turn it into a bulk crawler.
+
+## Development
+
+Requirements: .NET 8 SDK. The WPF app builds on Windows only; the core library and tests build anywhere.
+
+```powershell
+dotnet build PriceCompare.sln
+dotnet run --project tests/PriceCompare.Core.Tests     # offline tests, exit code 0 = pass
+dotnet run --project src/PriceCompare.App
+```
+
+Publish a single-file exe:
+
+```powershell
+dotnet publish src/PriceCompare.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
+```
+
+### Structure
+
+```
+src/PriceCompare.Core/          platform-independent logic (net8.0)
+  Config/                       settings model, shop catalog + shops.default.json
+  Http/                         shared HTTP client (cookies, compression, browser headers)
+  Parsing/JsonLdExtractor.cs    schema.org Product/Offer/AggregateOffer reader
+  Pricing/                      price parsing ("€ 1.299,-"), shipping text and rules
+  Providers/                    shop (JSON-LD), Amazon EU, Google Shopping (SerpApi)
+  Search/                       parallel search, relevance filter, merge and sort
+src/PriceCompare.App/           WPF UI (net8.0-windows)
+tests/PriceCompare.Core.Tests/  dependency-free test runner with HTML/JSON fixtures
+```
+
+The core library has no Windows dependencies, so a web front end (ASP.NET Core) can reuse it later.
+
+### CI
+
+`.github/workflows/build.yml` builds and tests on `windows-latest` and uploads `PriceCompare.exe` as an artifact. Pushing a tag such as `v0.1.0` also creates a GitHub release with the exe attached.

@@ -1,0 +1,23 @@
+# Build output
+bin/
+obj/
+publish/
+artifacts/
+*.binlog
+
+# IDEs
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.rsuser
+
+# Test / tooling
+TestResults/
+*.trx
+
+# Local secrets, never commit
+settings.json
+*.local.json
+.env
