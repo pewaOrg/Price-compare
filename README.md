@@ -31,7 +31,8 @@ All sources run in parallel, each with its own time limit. Results stream in as 
 - **Shipping "?"** means the cost couldn't be determined; the total then shows `+ ?`. Hover the cell for details.
 - Results whose title doesn't contain most of your search words (accessories, unrelated items) are hidden. A model number such as `5800X3D` must always match, so a search for it won't show the 9800X3D.
 - Complete systems and bundles (priced over 3x the typical price for the search, e.g. gaming PCs that contain the CPU you searched) are hidden. The status line says how many.
-- Both filters can be turned off in Settings.
+- Accessories and spare parts made to fit the product ("HEPA filter geschikt voor Miele HX1", "vhbw Filter für ...") are hidden, unless your search asks for them (e.g. "miele hx1 filter").
+- All three filters can be turned off in Settings.
 
 ## Settings
 

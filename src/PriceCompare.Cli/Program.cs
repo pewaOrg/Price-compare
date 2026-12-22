@@ -37,6 +37,7 @@ public static class Program
             SerpApiKey = Environment.GetEnvironmentVariable("SERPAPI_KEY"),
             HideUnrelatedResults = !args.Contains("--all"),
             HidePriceOutliers = !args.Contains("--all"),
+            HideAccessories = !args.Contains("--all"),
             TimeoutSeconds = 45,
         };
 

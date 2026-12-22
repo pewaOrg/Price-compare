@@ -62,13 +62,28 @@ public sealed class PriceSearchService(IEnumerable<IOfferProvider> providers)
                 // Yield so a provider that does synchronous work up front can't block the others.
                 await Task.Yield();
                 var offers = await provider.SearchAsync(context, timeout.Token).ConfigureAwait(false);
-                var filtered = offers
-                    .Where(o => o.Price > 0)
-                    .Where(o => !context.Settings.HideUnrelatedResults || Relevance.Matches(context.Query, o))
-                    .ToList();
+                var priced = offers.Where(o => o.Price > 0).ToList();
 
-                result = new ProviderResult(provider.Id, provider.Name, ProviderState.Ok, filtered, stopwatch.Elapsed,
-                    filtered.Count == offers.Count ? null : $"{offers.Count - filtered.Count} unrelated hidden");
+                var relevant = context.Settings.HideUnrelatedResults
+                    ? priced.Where(o => Relevance.Matches(context.Query, o)).ToList()
+                    : priced;
+                var kept = context.Settings.HideAccessories
+                    ? relevant.Where(o => !Relevance.LooksLikeAccessory(context.Query, o.Title)).ToList()
+                    : relevant;
+
+                var notes = new List<string>();
+                if (priced.Count > relevant.Count)
+                {
+                    notes.Add($"{priced.Count - relevant.Count} unrelated hidden");
+                }
+
+                if (relevant.Count > kept.Count)
+                {
+                    notes.Add($"{relevant.Count - kept.Count} accessories hidden");
+                }
+
+                result = new ProviderResult(provider.Id, provider.Name, ProviderState.Ok, kept, stopwatch.Elapsed,
+                    notes.Count == 0 ? null : string.Join(", ", notes));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

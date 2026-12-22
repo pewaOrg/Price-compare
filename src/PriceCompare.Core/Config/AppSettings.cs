@@ -16,6 +16,9 @@ public sealed class AppSettings
     /// <summary>Hide results whose title doesn't contain most of the search words.</summary>
     public bool HideUnrelatedResults { get; set; } = true;
 
+    /// <summary>Hide third-party accessories and spare parts made to fit the product ("filter geschikt voor ...").</summary>
+    public bool HideAccessories { get; set; } = true;
+
     /// <summary>
     /// Hide offers priced over 3x the typical price for the search: complete PCs, bundles and sets that
     /// merely contain the searched product.
@@ -39,6 +42,7 @@ public sealed class AppSettings
         TimeoutSeconds = TimeoutSeconds,
         HideUnrelatedResults = HideUnrelatedResults,
         HidePriceOutliers = HidePriceOutliers,
+        HideAccessories = HideAccessories,
         DisabledProviders = [.. DisabledProviders],
         SerpApiKey = SerpApiKey,
     };

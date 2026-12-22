@@ -60,7 +60,7 @@ public sealed partial class AmazonEuProvider(AmazonConfig config, IHttpFetcher h
             throw new BlockedException("Amazon showed a bot check. Try again later.");
         }
 
-        var asins = ExtractAsins(searchHtml).Take(Math.Clamp(config.MaxProducts, 1, 5)).ToList();
+        var asins = PickAsins(searchHtml, context).Take(Math.Clamp(config.MaxProducts, 1, 5)).ToList();
         if (asins.Count == 0)
         {
             // A real results page (even with zero hits) is large; a tiny page is a bot check / "continue shopping" interstitial.
@@ -135,6 +135,66 @@ public sealed partial class AmazonEuProvider(AmazonConfig config, IHttpFetcher h
 
         // Use one title per ASIN so the same product reads the same across stores (local store title wins).
         return offers;
+    }
+
+    [GeneratedRegex(@"<div[^>]*data-asin=""([A-Z0-9]{10})""[^>]*data-component-type=""s-search-result""[^>]*>")]
+    private static partial Regex ResultBlockRx();
+
+    [GeneratedRegex(@"<h2[^>]*aria-label=""([^""]+)""|<img[^>]*class=""s-image""[^>]*alt=""([^""]+)""")]
+    private static partial Regex ResultTitleRx();
+
+    [GeneratedRegex(@"^(Gesponsorde advertentie|Sponsored Ad|Gesponserte Anzeige|Annonce sponsorisée|Annuncio sponsorizzato|Anuncio patrocinado)\s*[-–]\s*", RegexOptions.IgnoreCase)]
+    private static partial Regex SponsoredPrefixRx();
+
+    internal sealed record AmazonResult(string Asin, string? Title, bool Sponsored);
+
+    /// <summary>The organic search results with their titles (ads and banners are flagged).</summary>
+    internal static IReadOnlyList<AmazonResult> ExtractResults(string html)
+    {
+        var starts = ResultBlockRx().Matches(html).ToList();
+        var results = new List<AmazonResult>();
+
+        for (var i = 0; i < starts.Count; i++)
+        {
+            var start = starts[i];
+            var end = i + 1 < starts.Count ? starts[i + 1].Index : Math.Min(html.Length, start.Index + 60_000);
+            var block = html[start.Index..end];
+
+            var titleMatch = ResultTitleRx().Match(block);
+            var raw = titleMatch.Success ? (titleMatch.Groups[1].Success ? titleMatch.Groups[1].Value : titleMatch.Groups[2].Value) : null;
+            var title = raw is null ? null : WebUtility.HtmlDecode(raw).Trim();
+
+            var sponsored = start.Value.Contains("AdHolder", StringComparison.Ordinal)
+                            || (title is not null && SponsoredPrefixRx().IsMatch(title));
+            if (title is not null)
+            {
+                title = SponsoredPrefixRx().Replace(title, string.Empty);
+            }
+
+            results.Add(new AmazonResult(start.Groups[1].Value, title, sponsored));
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Organic results whose title matches the search and isn't an accessory. Ads and banner products
+    /// (often a different brand) are skipped. Falls back to any ASIN on pages without result blocks.
+    /// </summary>
+    internal static IEnumerable<string> PickAsins(string html, SearchContext context)
+    {
+        var results = ExtractResults(html);
+        if (results.Count == 0)
+        {
+            return ExtractAsins(html);
+        }
+
+        return results
+            .Where(r => !r.Sponsored && r.Title is not null)
+            .Where(r => !context.Settings.HideUnrelatedResults || Search.Relevance.Matches(context.Query, r.Title!))
+            .Where(r => !context.Settings.HideAccessories || !Search.Relevance.LooksLikeAccessory(context.Query, r.Title!))
+            .Select(r => r.Asin)
+            .Distinct();
     }
 
     internal static bool IsInterstitial(string html) =>

@@ -27,6 +27,7 @@ public partial class SettingsWindow : Window
         TimeoutBox.Text = settings.TimeoutSeconds.ToString();
         HideUnrelatedBox.IsChecked = settings.HideUnrelatedResults;
         HideOutliersBox.IsChecked = settings.HidePriceOutliers;
+        HideAccessoriesBox.IsChecked = settings.HideAccessories;
 
         _toggles = providers.Select(p => new ProviderToggle(p.Id, p.Name, settings.IsProviderEnabled(p.Id))).ToList();
         ProvidersList.ItemsSource = _toggles;
@@ -56,6 +57,7 @@ public partial class SettingsWindow : Window
         _settings.TimeoutSeconds = timeout;
         _settings.HideUnrelatedResults = HideUnrelatedBox.IsChecked == true;
         _settings.HidePriceOutliers = HideOutliersBox.IsChecked == true;
+        _settings.HideAccessories = HideAccessoriesBox.IsChecked == true;
 
         // Keep switched-off ids of sources that aren't in the current shops.json, so they stay off if re-added.
         var known = _toggles.Select(t => t.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);

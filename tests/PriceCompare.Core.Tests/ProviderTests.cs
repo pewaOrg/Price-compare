@@ -178,6 +178,66 @@ public static class ProviderTests
     }
 
     [Test]
+    public static void AmazonSkipsAdsBannersAndAccessories()
+    {
+        static string Block(string asin, string title, bool ad = false) =>
+            $"<div role=\"listitem\" data-asin=\"{asin}\" data-index=\"3\" data-component-type=\"s-search-result\" class=\"s-result-item{(ad ? " AdHolder" : "")}\">"
+            + $"<img class=\"s-image\" alt=\"{(ad ? "Gesponsorde advertentie - " : "")}{title}\"><h2 aria-label=\"{(ad ? "Gesponsorde advertentie - " : "")}{title}\"><span>{title}</span></h2></div>";
+
+        var html = "<div data-asin=\"B0DXZST2JG\" class=\"banner\"></div>"     // brand banner (a Dyson)
+                   + Block("B0DTPDTR73", "Miele Triflex HX1 Cat &amp; Dog steelstofzuiger", ad: true)
+                   + Block("B0CQLTRPD6", "KFD Voeding 30 V oplader oplaadkabel voor Miele Triflex stofzuiger HX1/HX2 Cat&amp;Dog")
+                   + Block("B0C6H9MJ2F", "Reservefilter voor stofzuiger, fijnstoffilter, Miele TriFlex HX1 FSF Pro Cat Dog")
+                   + Block("B0B5TRIFLX", "Miele Triflex HX1 Cat &amp; Dog draadloze steelstofzuiger")
+                   + Block("B0DUOFLEX1", "Miele Duoflex HX1 Cat &amp; Dog 3-in-1");
+
+        var results = AmazonEuProvider.ExtractResults(html);
+        Assert.Equal(5, results.Count);
+        Assert.True(results[0].Sponsored);
+        Assert.Equal("Miele Triflex HX1 Cat & Dog steelstofzuiger", results[0].Title);
+
+        var picked = AmazonEuProvider.PickAsins(html, Ctx.For("miele stofzuiger cat and dog hx1")).ToList();
+        Assert.Equal(2, picked.Count);
+        Assert.Equal("B0B5TRIFLX", picked[0]);
+        Assert.Equal("B0DUOFLEX1", picked[1]);
+    }
+
+    [Test]
+    public static void ProductLinksForAccessoriesAreSkipped()
+    {
+        var links = new[]
+        {
+            "https://www.bol.com/be/nl/p/kleanburg-filter-geschikt-voor-miele-duoflex-hx1-steelstofzuiger/9300000100000001/",
+            "https://www.bol.com/be/nl/p/compatibele-oplader-voor-de-miele-triflex-hx1/9300000100000002/",
+            "https://www.bol.com/be/nl/p/borstelrol/9300000100000003/",
+            "https://www.bol.com/be/nl/p/miele-triflex-hx1-cat-dog-steelstofzuiger/9300000100000004/",
+        }.Select(u => new Uri(u));
+
+        var ranked = JsonLdShopProvider.RankLinks(links, Ctx.For("miele stofzuiger cat and dog hx1"), 3);
+        Assert.Equal(2, ranked.Count);
+        Assert.True(ranked[0].AbsolutePath.Contains("miele-triflex-hx1-cat-dog"));
+        Assert.True(ranked[1].AbsolutePath.Contains("borstelrol"));
+    }
+
+    [Test]
+    public static void PartNumberLinkKeepsASlotNextToNameMatches()
+    {
+        // MediaMarkt's 5800X3D search: the CPU itself is listed by part number, between gaming PCs.
+        var links = new[]
+        {
+            "/nl/product/_sedatech-amd-ryzen-7-5800x3d-watercooling-amd-ryzen-7-5800x3d-8x-38ghz-max-45ghz-16-gb-geforce-rtxtm-5070-185822689.html",
+            "/nl/product/_amd-100-100000651pof-processor-179564674.html",
+            "/nl/product/_sedatech-amd-ryzen-7-5800x3d-watercooling-amd-ryzen-7-5800x3d-8x-38ghz-max-45ghz-32-gb-geforce-rtxtm-5060-ti-185825227.html",
+            "/nl/product/_amd-6695-7800x3d-processor-104887081.html",
+        }.Select(u => new Uri(new Uri("https://www.mediamarkt.be"), u));
+
+        var ranked = JsonLdShopProvider.RankLinks(links, Ctx.For("5800X3D"), 3);
+        Assert.Equal(3, ranked.Count);
+        Assert.True(ranked.Any(u => u.AbsolutePath.Contains("100-100000651pof")));
+        Assert.Equal(1, ranked.Count(u => u.AbsolutePath.Contains("sedatech")));   // near-duplicates count once
+    }
+
+    [Test]
     public static async Task AmazonBotCheckIsReportedAsBlocked()
     {
         var config = new AmazonConfig
@@ -332,6 +392,59 @@ public static class ProviderTests
 
         // Too few offers to judge: nothing is hidden.
         Assert.Equal(3, PriceSearchService.WithoutPriceOutliers([O("a", 10m), O("b", 11m), O("c", 500m)]).Count);
+    }
+
+    [Test]
+    public static void AccessoriesForTheProductAreRecognised()
+    {
+        const string q = "miele stofzuiger cat and dog hx1";
+        Assert.True(Relevance.LooksLikeAccessory(q, "SQOON® HEPA-Filter – Geschikt voor Miele Triflex HX1 FSF Pro Cat & Dog"));
+        Assert.True(Relevance.LooksLikeAccessory(q, "Compatibele Oplader voor de Miele Triflex HX1, Triflex HX2 en Duoflex"));
+        Assert.True(Relevance.LooksLikeAccessory(q, "Ersatzfilter kompatibel mit Miele Triflex HX1"));
+        Assert.False(Relevance.LooksLikeAccessory(q, "Miele Triflex HX1 Cat & Dog - Steelstofzuiger, geschikt voor huisdieren"));
+        Assert.False(Relevance.LooksLikeAccessory("logitech mx master 3s", "Logitech MX Master 3S souris sans fil, compatible avec Windows et macOS"));
+        Assert.False(Relevance.LooksLikeAccessory("miele hx1 filter compatibel", "HEPA filter compatibel met Miele HX1"));   // asked for it
+        Assert.True(Relevance.LooksLikeAccessory(q, "vhbw filter für Miele Complete C3 Cat and Dog Powerline"));
+        Assert.True(Relevance.LooksLikeAccessory(q, "INF Rolborstel voor Miele Triflex HX1 Pro/Triflex HX1 Cat & Dog"));
+        Assert.True(Relevance.LooksLikeAccessory(q, "Reservefilter voor stofzuiger, fijnstoffilter, Miele TriFlex HX1 FSF Pro Cat Dog"));
+        Assert.False(Relevance.LooksLikeAccessory("iphone 15 hoesje", "Spigen hoesje voor iPhone 15 transparant"));
+        Assert.False(Relevance.LooksLikeAccessory("5800x3d", "Ryzen 7 5800X3D Desktop Processor voor AM4 Socket en DDR4"));
+
+        Assert.True(Relevance.LooksLikeAccessory(q, "Miele stofzuigeraccessoireset voor Triflex HX1 Cat & Dog - 1 rolborstel, 2 filters"));
+        Assert.True(Relevance.LooksLikeAccessory(q, "HX1 Vervangende fijnstoffilter voor Miele TriFlex HX1 FSF Pro draadloze stofzuiger"));
+        Assert.False(Relevance.LooksLikeAccessory("dyson v8", "Dyson V8 Advanced steelstofzuiger with 2 accessories"));
+        Assert.False(Relevance.LooksLikeAccessory("miele hx1", "Miele Triflex HX1 energiesparender Akku-Staubsauger inkl. Zubehör"));
+        Assert.False(Relevance.LooksLikeAccessory(q, "Miele Triflex HX1 Cat & Dog, perfect for cat & dog hair"));
+
+        // "hx1" is a model number now: other Miele Cat & Dog models don't count as a match.
+        Assert.False(Relevance.Matches(q, "Miele CX1 Cat& Dog SNRF0"));
+        Assert.True(Relevance.Matches(q, "Miele Duoflex HX1 Cat & Dog"));
+
+        // "and" no longer counts as a search word that must appear.
+        Assert.True(Relevance.Matches(q, "Miele Triflex HX1 Cat & Dog"));
+    }
+
+    [Test]
+    public static async Task AccessoriesDontDragTheTypicalPriceDown()
+    {
+        Offer O(string title, decimal price) => Ctx.Offer("s" + price, price, 0m, title: title, url: $"https://x.example/{price}");
+        var offers = new[]
+        {
+            O("SQOON HEPA-Filter Geschikt voor Miele Triflex HX1 Cat & Dog", 19.43m),
+            O("Compatibele Oplader voor de Miele Triflex HX1", 45m),
+            O("Miele Triflex HX1 Cat & Dog steelstofzuiger", 549m),
+            O("Miele Triflex HX1 Cat&Dog", 579m),
+            O("Miele Triflex HX1 Cat & Dog Obsidian Black", 599m),
+            O("Miele Triflex HX1 Cat & Dog stofzuiger", 629m),
+        };
+
+        var service = new PriceSearchService([new FakeProvider("p", _ => Task.FromResult<IReadOnlyList<Offer>>(offers))]);
+        var outcome = await service.SearchAsync("miele stofzuiger cat and dog hx1", new AppSettings());
+
+        Assert.Equal(4, outcome.Offers.Count);
+        Assert.Equal(0, outcome.HiddenOutliers);
+        Assert.Equal(549m, outcome.Offers[0].Price);
+        Assert.Equal("1 unrelated hidden, 1 accessories hidden", outcome.Providers[0].Message);
     }
 
     [Test]

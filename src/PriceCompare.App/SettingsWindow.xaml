@@ -62,6 +62,8 @@
                     <TextBlock Grid.Column="2" Text="  seconds (5-120)" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                 </Grid>
                 <CheckBox x:Name="HideUnrelatedBox" Content="Hide results that don't match the search words" Margin="0,4,0,4" />
+                <CheckBox x:Name="HideAccessoriesBox" Margin="0,4,0,4"
+                          Content="Hide accessories and spare parts (&quot;filter geschikt voor ...&quot;)" />
                 <CheckBox x:Name="HideOutliersBox" Margin="0,4,0,14"
                           Content="Hide complete systems and bundles (priced over 3x the typical price)" />
 

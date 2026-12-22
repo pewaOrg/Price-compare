@@ -65,7 +65,7 @@ public sealed class JsonLdShopProvider : IOfferProvider
         }
 
         var max = Math.Clamp(_shop.MaxProducts ?? context.Settings.MaxProductsPerShop, 1, 10);
-        var links = ExtractProductLinks(searchHtml, searchUri).Take(max).ToList();
+        var links = RankLinks(ExtractProductLinks(searchHtml, searchUri), context, max);
 
         if (links.Count == 0)
         {
@@ -156,6 +156,39 @@ public sealed class JsonLdShopProvider : IOfferProvider
     {
         var m = _matchTextRx?.Match(html);
         return m is { Success: true } ? JsonLdExtractor.PlainText(m.Groups[1].Value, 400) : null;
+    }
+
+    /// <summary>
+    /// Chooses which product pages to open. Product URLs usually contain the product name
+    /// ("/p/kleanburg-filter-geschikt-voor-miele-hx1/..."), so:
+    /// obvious accessories are skipped, near-identical links (the same PC in six configurations) count once,
+    /// links whose name matches the search fill all but one slot, and the last slot goes to the shop's own
+    /// best-ranked other result, which catches products named by part number ("amd-100-100000651pof").
+    /// </summary>
+    internal static IReadOnlyList<Uri> RankLinks(IEnumerable<Uri> links, SearchContext context, int max)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var candidates = links
+            .Select(uri => (Uri: uri, Slug: SlugText(uri)))
+            .Where(x => !context.Settings.HideAccessories || !Relevance.LooksLikeAccessory(context.Query, x.Slug))
+            .Where(x => seen.Add(x.Slug.Length > 45 ? x.Slug[..45] : x.Slug))
+            .ToList();
+
+        var matching = candidates
+            .Where(x => Relevance.Matches(context.Query, x.Slug))
+            .Take(Math.Max(1, max - 1))
+            .ToList();
+
+        var others = candidates.Except(matching).Take(max - matching.Count);
+        return matching.Concat(others).Select(x => x.Uri).ToList();
+    }
+
+    private static string SlugText(Uri uri)
+    {
+        var path = Uri.UnescapeDataString(uri.AbsolutePath);
+        var slug = path[(path.LastIndexOf("/p/", StringComparison.Ordinal) is var p and >= 0 ? p + 3 : 0)..];
+        slug = slug.Replace("/product/", " ", StringComparison.Ordinal);
+        return string.Join(' ', Relevance.Tokenize(slug));
     }
 
     internal IEnumerable<Uri> ExtractProductLinks(string html, Uri baseUri)
