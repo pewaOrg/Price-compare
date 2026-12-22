@@ -125,6 +125,7 @@ public sealed class ProviderStatusRow(string id, string name) : Observable
         (State, Kind) = result.State switch
         {
             ProviderState.Ok when result.Offers.Count > 0 => ($"{result.Offers.Count} offer(s), {seconds}", "Ok"),
+            ProviderState.Ok when result.Message is not null => ($"nothing matching ({result.Message}), {seconds}", "Empty"),
             ProviderState.Ok => ($"nothing found, {seconds}", "Empty"),
             ProviderState.Skipped => ($"skipped ({result.Message})", "Skipped"),
             ProviderState.TimedOut => ("timed out", "Warning"),
