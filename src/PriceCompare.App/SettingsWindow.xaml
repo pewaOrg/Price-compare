@@ -61,7 +61,9 @@
                     <TextBox x:Name="TimeoutBox" Grid.Column="1" Padding="4,3" />
                     <TextBlock Grid.Column="2" Text="  seconds (5-120)" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                 </Grid>
-                <CheckBox x:Name="HideUnrelatedBox" Content="Hide results that don't match the search words" Margin="0,4,0,14" />
+                <CheckBox x:Name="HideUnrelatedBox" Content="Hide results that don't match the search words" Margin="0,4,0,4" />
+                <CheckBox x:Name="HideOutliersBox" Margin="0,4,0,14"
+                          Content="Hide complete systems and bundles (priced over 3x the typical price)" />
 
                 <TextBlock Text="Sources" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6" />
                 <ItemsControl x:Name="ProvidersList" Margin="0,0,0,8">

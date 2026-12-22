@@ -40,10 +40,15 @@ public partial class MainWindow : Window
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
         _settings = _store.Load();
-        _catalog = _store.LoadCatalog(out var warning);
+        _catalog = _store.LoadCatalog(out var warning, out var info);
         if (warning is not null)
         {
             MessageBox.Show(this, warning, "Price Compare", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        if (info is not null)
+        {
+            StatusText.Text = info;
         }
 
         _loadingCountry = true;
@@ -222,7 +227,10 @@ public partial class MainWindow : Window
         var best = outcome.Offers.Where(o => o.ShippingKnown).MinBy(o => o.Total) ?? outcome.Offers[0];
         var row = new OfferRow(best);
         var shops = outcome.Offers.Select(o => o.Shop).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-        return $"{outcome.Offers.Count} offers from {shops} shops. Cheapest delivered to {outcome.Country.Name}: {row.TotalText} at {best.Shop}.";
+        var hidden = outcome.HiddenOutliers > 0
+            ? $" {outcome.HiddenOutliers} complete systems/bundles hidden (see Settings)."
+            : string.Empty;
+        return $"{outcome.Offers.Count} offers from {shops} shops. Cheapest delivered to {outcome.Country.Name}: {row.TotalText} at {best.Shop}.{hidden}";
     }
 
     private void MarkBest()

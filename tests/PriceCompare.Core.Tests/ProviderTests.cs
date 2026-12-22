@@ -15,6 +15,8 @@ public static class ProviderTests
     {
         var catalog = ShopCatalog.LoadDefault();
         Assert.True(catalog.Shops.Count >= 5);
+        Assert.True(catalog.CatalogVersion >= 2);
+        Assert.False(catalog.Shops.Single(s => s.Id == "tweakers").Enabled);
         Assert.True(catalog.Shops.Any(s => s.IsAggregator));
         Assert.True(catalog.Shops.Single(s => s.Id == "idealo-de").ServesCountry("BE"));
         Assert.True(catalog.Shops.Single(s => s.Id == "idealo-de").ServesCountry("DE"));
@@ -55,8 +57,6 @@ public static class ProviderTests
                 "<a href=\"https://www.alternate.be/Logitech/MX-Master-3S/html/product/1823456\">", "https://www.alternate.be/Logitech/MX-Master-3S/html/product/1823456"),
             ("tweakers", "https://tweakers.net/pricewatch/zoeken/?keyword=x",
                 "<a href=\"https://tweakers.net/pricewatch/1851742/logitech-mx-master-3s-grafiet.html\">", "https://tweakers.net/pricewatch/1851742/logitech-mx-master-3s-grafiet.html"),
-            ("idealo-de", "https://www.idealo.de/preisvergleich/MainSearchProductCategory.html?q=x",
-                "<a href=\"/preisvergleich/OffersOfProduct/201853413_-mx-master-3s-logitech.html\">", "https://www.idealo.de/preisvergleich/OffersOfProduct/201853413_-mx-master-3s-logitech.html"),
         ];
 
         foreach (var (id, baseUrl, html, expected) in cases)
@@ -193,6 +193,152 @@ public static class ProviderTests
         var http2 = new FakeFetcher().Add("https://www.amazon.de/s", "<html><body><a href=\"/\">Continue shopping</a></body></html>");
         await Assert.ThrowsAsync<BlockedException>(() =>
             new AmazonEuProvider(config, http2).SearchAsync(Ctx.For("x"), CancellationToken.None));
+    }
+
+    [Test]
+    public static async Task PicksTheVariantThePageIsAbout()
+    {
+        // bol.com: a ProductGroup with several variants; the page URL carries the variant's id.
+        const string page = """
+            <script type="application/ld+json">{"@type":"ProductGroup","name":"AMD Ryzen Boxed","hasVariant":[
+              {"@type":"Product","@id":"https://www.bol.com/#9300000013764932","productID":"9300000013764932","name":"AMD Ryzen 5 5600X Boxed",
+               "offers":{"@type":"Offer","price":"154.01","priceCurrency":"EUR","seller":{"name":"NBB.com"}}},
+              {"@type":"Product","@id":"https://www.bol.com/#9300000145270342","productID":"9300000145270342","name":"AMD Ryzen 7 7800X3D Boxed",
+               "offers":{"@type":"Offer","price":"320.48","priceCurrency":"EUR","seller":{"name":"bol"}}}
+            ]}</script>
+            """;
+
+        var http = new FakeFetcher()
+            .Add("https://www.bol.com/be/nl/s/", "<a href=\"/be/nl/p/amd-ryzen-7-7800x3d/9300000145270342/\">x</a>")
+            .Add("https://www.bol.com/be/nl/p/amd-ryzen-7-7800x3d/", page);
+
+        var offers = await new JsonLdShopProvider(Bol(), http).SearchAsync(Ctx.For("7800x3d"), CancellationToken.None);
+        Assert.Equal(1, offers.Count);
+        Assert.Equal("AMD Ryzen 7 7800X3D Boxed", offers[0].Title);
+        Assert.Equal(320.48m, offers[0].Price);
+    }
+
+    [Test]
+    public static void ReadsProductNestedInBuyAction()
+    {
+        // MediaMarkt wraps the product in a BuyAction, sold by a marketplace seller with free shipping to BE.
+        const string page = """
+            <script type="application/ld+json">{"@context":"https://schema.org/","@type":"BuyAction","object":{"@type":"Product",
+              "name":"AMD 100-100000651POF Processor","sku":"179564674",
+              "offers":[{"@type":"Offer","price":408.48,"priceCurrency":"EUR","availability":"https://schema.org/InStock",
+                "seller":{"@type":"Organization","name":"Gpasplus BE"},
+                "shippingDetails":{"@type":"OfferShippingDetails","shippingDestination":{"@type":"DefinedRegion","addressCountry":{"@type":"Country","name":"BE"}},
+                  "shippingRate":{"@type":"MonetaryAmount","value":0,"currency":"EUR"}}}]}}</script>
+            """;
+
+        var product = Parsing.JsonLdExtractor.ExtractProducts(page).Single();
+        Assert.Equal(408.48m, product.Offers[0].Price);
+        Assert.Equal("BE", product.Offers[0].Shipping[0].Country);
+        Assert.Equal(0m, product.Offers[0].Shipping[0].Rate);
+        Assert.True(product.BelongsTo(new Uri("https://www.mediamarkt.be/nl/product/_amd-100-100000651pof-processor-179564674.html")));
+    }
+
+    [Test]
+    public static async Task PartNumberTitleIsKeptWhenDescriptionNamesTheModel()
+    {
+        const string page = """
+            <script type="application/ld+json">{"@type":"Product","productID":"9300000323565374","name":"AMD - 100-100000651POF - Processor",
+              "description":"<p>De AMD Ryzen&trade; 7 5800X3D is de ultieme gamingprocessor op elk DDR4-platform.</p>",
+              "offers":{"@type":"Offer","price":"395.00","priceCurrency":"EUR","availability":"InStock","seller":{"name":"Azerty.nl BE"}}}</script>
+            """;
+
+        var http = new FakeFetcher()
+            .Add("https://www.bol.com/be/nl/s/", "<a href=\"/be/nl/p/amd-ryzen-7-5800x3d/9300000323565374/\">x</a>")
+            .Add("https://www.bol.com/be/nl/p/amd-ryzen-7-5800x3d/", page);
+
+        var providers = new IOfferProvider[] { new JsonLdShopProvider(Bol(), http) };
+        var outcome = await new PriceSearchService(providers).SearchAsync("5800X3D", new AppSettings());
+
+        Assert.Equal(1, outcome.Offers.Count);
+        Assert.Equal("bol.com (Azerty.nl BE)", outcome.Offers[0].Shop);
+        Assert.Equal(0m, outcome.Offers[0].ShippingCost);   // partner seller: shipping included
+    }
+
+    [Test]
+    public static async Task IdealoPricesComeFromTheSearchPage()
+    {
+        static string Tile(string id, string title, string price) => $$"""
+            <div data-testid="unit-product-summary" class="relative"><div class="flex w-full" data-testid="resultItemLink"><a href="https://www.idealo.de/preisvergleich/OffersOfProduct/{{id}}" class="block w-full" data-testid="link"><div data-testid="product-summary-title" class="line-clamp-3">{{title}}</div></a></div>
+            <div class="pb-2.5"><p><span>8 Kern Prozessor, Sockel AM4</span></p></div></div>
+            <div data-testid="product-rating"><span>Note &#8709; 3,5</span></div>
+            <div class="mt-auto"><div data-testid="detailed-price-info" data-view-mode="grid"><div class="text-xs">26 Angebote</div><div data-testid="detailed-price-info-price" class="flex"><span class="text-xl">ab</span><span>{{price}}</span></div></div></div>
+            """;
+
+        var html = Tile("202115887_-ryzen-7-5800x3d-amd.html", "AMD Ryzen 7 5800X3D", "344,98 €")
+                   + Tile("211370656_-ryzen-7-5800x3d-10th.html", "AMD Ryzen 7 5800X3D 10th Anniversary Edition", "1.165,62 €");
+
+        var idealo = ShopCatalog.LoadDefault().Shops.Single(s => s.Id == "idealo-de");
+        var http = new FakeFetcher().Add("https://www.idealo.de/preisvergleich/MainSearchProductCategory.html", html);
+
+        var offers = await new JsonLdShopProvider(idealo, http).SearchAsync(Ctx.For("5800X3D"), CancellationToken.None);
+
+        Assert.Equal(2, offers.Count);
+        Assert.Equal("AMD Ryzen 7 5800X3D", offers[0].Title);
+        Assert.Equal(344.98m, offers[0].Price);
+        Assert.Equal(1165.62m, offers[1].Price);
+        Assert.Equal("idealo.de (lowest)", offers[0].Shop);
+        Assert.False(offers[0].ShippingKnown);
+        Assert.Equal("https://www.idealo.de/preisvergleich/OffersOfProduct/202115887_-ryzen-7-5800x3d-amd.html", offers[0].Url!.AbsoluteUri);
+        Assert.Equal(1, http.Requested.Count);   // no product pages opened
+    }
+
+    [Test]
+    public static async Task MatchTextPatternRescuesPartNumberTitles()
+    {
+        var shop = new ShopDefinition
+        {
+            Id = "mm", Name = "MediaMarkt",
+            SearchUrls = new() { ["BE"] = "https://www.mediamarkt.be/nl/search.html?query={query}" },
+            ProductLinkPattern = "href=\"(/nl/product/[^\"]+\\.html)\"",
+            MatchTextPattern = "data-test=\"pdp-description-pim-fallback\"[^>]*>([^<]{1,600})",
+            Shipping = new() { ["BE"] = new ShippingRule { Fee = null } },
+        };
+
+        const string page = """
+            <script type="application/ld+json">{"@type":"BuyAction","object":{"@type":"Product","name":"AMD 100-100000651POF Processor",
+              "description":"Bestel de AMD 100-100000651POF Processor nu bij MediaMarkt.",
+              "offers":[{"@type":"Offer","price":408.48,"priceCurrency":"EUR","seller":{"name":"Gpasplus BE"}}]}}</script>
+            <div data-test="pdp-description-pim-fallback" class="x">AMD Ryzen 7 5800X3D 10th Anniversary Edition Box AM4</div>
+            """;
+
+        var http = new FakeFetcher()
+            .Add("https://www.mediamarkt.be/nl/search.html", "<a href=\"/nl/product/_amd-100-100000651pof-processor-179564674.html\">x</a>")
+            .Add("https://www.mediamarkt.be/nl/product/", page);
+
+        var outcome = await new PriceSearchService([new JsonLdShopProvider(shop, http)]).SearchAsync("5800X3D", new AppSettings());
+        Assert.Equal(1, outcome.Offers.Count);
+        Assert.Equal(408.48m, outcome.Offers[0].Price);
+        Assert.Equal("AMD 100-100000651POF Processor", outcome.Offers[0].Title);
+    }
+
+    [Test]
+    public static async Task CompleteSystemsAreHiddenAsPriceOutliers()
+    {
+        Offer O(string shop, decimal price) => Ctx.Offer(shop, price, 0m, title: "Ryzen 7 5800X3D", url: $"https://{shop}.example/{price}");
+        var offers = new[] { O("a", 344.98m), O("b", 353m), O("c", 359m), O("d", 395m), O("e", 408.48m), O("f", 1499m), O("g", 2199.90m), O("h", 3609m) };
+
+        var service = new PriceSearchService([new FakeProvider("p", _ => Task.FromResult<IReadOnlyList<Offer>>(offers))]);
+        var outcome = await service.SearchAsync("5800X3D", new AppSettings());
+        Assert.Equal(5, outcome.Offers.Count);
+        Assert.Equal(3, outcome.HiddenOutliers);
+
+        var all = await service.SearchAsync("5800X3D", new AppSettings { HidePriceOutliers = false });
+        Assert.Equal(8, all.Offers.Count);
+
+        // Too few offers to judge: nothing is hidden.
+        Assert.Equal(3, PriceSearchService.WithoutPriceOutliers([O("a", 10m), O("b", 11m), O("c", 500m)]).Count);
+    }
+
+    [Test]
+    public static async Task SearchResultPatternNeedsNamedGroups()
+    {
+        await Assert.ThrowsAsync<InvalidDataException>(() => Task.FromResult(
+            ShopCatalog.Parse("""{"shops":[{"id":"x","name":"X","searchResultPattern":"<a href=\"([^\"]+)\">"}]}""")));
     }
 
     [Test]

@@ -4,6 +4,8 @@ using PriceCompare.Core.Config;
 using PriceCompare.Core.Http;
 using PriceCompare.Core.Models;
 using PriceCompare.Core.Parsing;
+using PriceCompare.Core.Pricing;
+using PriceCompare.Core.Search;
 
 namespace PriceCompare.Core.Providers;
 
@@ -17,13 +19,29 @@ public sealed class JsonLdShopProvider : IOfferProvider
 
     private readonly ShopDefinition _shop;
     private readonly IHttpFetcher _http;
-    private readonly Regex _linkRx;
+    private readonly Regex? _linkRx;
+    private readonly Regex? _resultRx;
+    private readonly Regex? _matchTextRx;
 
     public JsonLdShopProvider(ShopDefinition shop, IHttpFetcher http)
     {
         _shop = shop;
         _http = http;
-        _linkRx = new Regex(shop.ProductLinkPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+        if (!string.IsNullOrWhiteSpace(shop.ProductLinkPattern))
+        {
+            _linkRx = new Regex(shop.ProductLinkPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+        }
+
+        if (!string.IsNullOrWhiteSpace(shop.MatchTextPattern))
+        {
+            _matchTextRx = new Regex(shop.MatchTextPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline, TimeSpan.FromSeconds(2));
+        }
+
+        if (!string.IsNullOrWhiteSpace(shop.SearchResultPattern))
+        {
+            _resultRx = new Regex(shop.SearchResultPattern,
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline, TimeSpan.FromSeconds(5));
+        }
     }
 
     public string Id => _shop.Id;
@@ -40,6 +58,12 @@ public sealed class JsonLdShopProvider : IOfferProvider
         var searchUri = new Uri(searchUrl);
 
         var searchHtml = await _http.GetStringAsync(searchUri, context.Country.AcceptLanguage, cancellationToken).ConfigureAwait(false);
+
+        if (_resultRx is not null)
+        {
+            return ParseSearchResults(searchHtml, searchUri, context);
+        }
+
         var max = Math.Clamp(_shop.MaxProducts ?? context.Settings.MaxProductsPerShop, 1, 10);
         var links = ExtractProductLinks(searchHtml, searchUri).Take(max).ToList();
 
@@ -58,7 +82,11 @@ public sealed class JsonLdShopProvider : IOfferProvider
             try
             {
                 var html = await _http.GetStringAsync(link, context.Country.AcceptLanguage, cancellationToken).ConfigureAwait(false);
-                return ToOffers(JsonLdExtractor.ExtractProducts(html), link, context);
+                var offers = ToOffers(JsonLdExtractor.ExtractProducts(html), link, context);
+                var extra = ExtraMatchText(html);
+                return extra is null
+                    ? offers
+                    : offers.Select(o => o with { MatchText = $"{o.MatchText} {extra}".Trim() }).ToList();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -85,8 +113,58 @@ public sealed class JsonLdShopProvider : IOfferProvider
         return pages.SelectMany(p => p).ToList();
     }
 
+    /// <summary>
+    /// For sites whose search page already lists title + price per product (e.g. idealo, whose product
+    /// pages are behind a bot check). SearchResultPattern needs named groups url, title and price.
+    /// </summary>
+    internal IReadOnlyList<Offer> ParseSearchResults(string html, Uri searchUri, SearchContext context)
+    {
+        var offers = new List<Offer>();
+        var rule = _shop.ResolveShipping(context.Country.Code);
+
+        foreach (Match m in _resultRx!.Matches(html))
+        {
+            if (!PriceParser.TryParse(WebUtility.HtmlDecode(m.Groups["price"].Value), out var price) || price <= 0)
+            {
+                continue;
+            }
+
+            var title = WebUtility.HtmlDecode(m.Groups["title"].Value).Trim();
+            Uri.TryCreate(searchUri, WebUtility.HtmlDecode(m.Groups["url"].Value), out var url);
+
+            offers.Add(new Offer
+            {
+                Source = _shop.Name,
+                Shop = _shop.IsAggregator ? $"{_shop.Name} (lowest)" : _shop.Name,
+                Title = title,
+                Price = price,
+                ShippingCost = _shop.IsAggregator ? null : rule?.Calculate(price, null),
+                ShippingNote = _shop.IsAggregator ? $"Lowest price on {_shop.Name}; open for shops and shipping" : rule?.Note,
+                Url = url,
+            });
+
+            if (offers.Count >= 20)
+            {
+                break;
+            }
+        }
+
+        return offers;
+    }
+
+    private string? ExtraMatchText(string html)
+    {
+        var m = _matchTextRx?.Match(html);
+        return m is { Success: true } ? JsonLdExtractor.PlainText(m.Groups[1].Value, 400) : null;
+    }
+
     internal IEnumerable<Uri> ExtractProductLinks(string html, Uri baseUri)
     {
+        if (_linkRx is null)
+        {
+            yield break;
+        }
+
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (Match match in _linkRx.Matches(html))
         {
@@ -107,18 +185,27 @@ public sealed class JsonLdShopProvider : IOfferProvider
 
     internal IReadOnlyList<Offer> ToOffers(IReadOnlyList<JsonLdProduct> products, Uri pageUri, SearchContext context)
     {
-        var product = products.FirstOrDefault(p => p.Offers.Count > 0 || p.LowPrice is > 0);
+        var candidates = products.Where(p => p.Offers.Count > 0 || p.LowPrice is > 0).ToList();
+
+        // Product pages often carry several products (variants, "also bought"): prefer the one this page is about.
+        var product = candidates.FirstOrDefault(p => p.BelongsTo(pageUri))
+                      ?? candidates.FirstOrDefault(p => Relevance.Matches(context.Query, p.Name ?? string.Empty))
+                      ?? candidates.FirstOrDefault();
         if (product is null)
         {
             return [];
         }
+
+        var matchText = product.Description;
 
         var title = product.Name ?? string.Empty;
         var country = context.Country.Code;
 
         if (_shop.IsAggregator)
         {
-            return AggregatorOffers(product, title, pageUri, country);
+            return AggregatorOffers(product, title, pageUri, country)
+                .Select(o => o with { MatchText = matchText })
+                .ToList();
         }
 
         var best = product.Offers
@@ -143,6 +230,7 @@ public sealed class JsonLdShopProvider : IOfferProvider
                         ShippingCost = rule?.Calculate(product.LowPrice.Value, null),
                         ShippingNote = rule?.Note,
                         Url = pageUri,
+                        MatchText = matchText,
                     },
                 ];
             }
@@ -167,6 +255,7 @@ public sealed class JsonLdShopProvider : IOfferProvider
                 ShippingNote = shippingFromPage.HasValue ? "From product page" : shopRule?.Note,
                 InStock = best.InStock,
                 Url = pageUri,
+                MatchText = matchText,
             },
         ];
     }

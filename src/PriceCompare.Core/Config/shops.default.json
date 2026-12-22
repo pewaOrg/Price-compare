@@ -15,6 +15,9 @@
 // Shipping defaults were collected in December 2026 from the shops' own pages and bstore.be.
 // They are for standard home delivery of items sold by the shop itself. Verify before relying on them.
 {
+  // Bump when this built-in file changes: the app then replaces an older user copy (keeping a backup).
+  "catalogVersion": 2,
+
   "shops": [
     {
       "id": "bol",
@@ -49,6 +52,7 @@
         "BE": "https://www.mediamarkt.be/nl/search.html?query={query}"
       },
       "productLinkPattern": "href=\"((?:https://www\\.mediamarkt\\.be)?/(?:nl|fr)/product/[^\"?#]+\\.html)\"",
+      "matchTextPattern": "data-test=\"pdp-description-pim-fallback\"[^>]*>([^<]{1,600})",
       "shipping": {
         "BE": { "fee": null, "note": "Delivers in Belgium only; fee shown at checkout" }
       }
@@ -67,6 +71,7 @@
     {
       "id": "tweakers",
       "name": "Tweakers Pricewatch",
+      "enabled": false,
       "isAggregator": true,
       "maxProducts": 2,
       "searchUrls": {
@@ -74,7 +79,7 @@
         "NL": "https://tweakers.net/pricewatch/zoeken/?keyword={query}"
       },
       "productLinkPattern": "href=\"((?:https://tweakers\\.net)?/pricewatch/\\d+/[^\"?#/]+\\.html)\"",
-      "notes": "Comparison site: lists the lowest price across BE/NL shops. Open the link for the full shop list incl. shipping."
+      "notes": "Off by default: Tweakers (DPG Media) shows a cookie-consent page to anything that isn't a full browser, so the search never reaches the results."
     },
     {
       "id": "idealo-de",
@@ -84,8 +89,8 @@
       "searchUrls": {
         "*": "https://www.idealo.de/preisvergleich/MainSearchProductCategory.html?q={query}"
       },
-      "productLinkPattern": "href=\"((?:https://www\\.idealo\\.de)?/preisvergleich/OffersOfProduct/\\d+_[^\"?#]+\\.html)\"",
-      "notes": "German comparison site. Prices are from German shops; not every shop delivers outside Germany, so check delivery to your country on the offer page."
+      "searchResultPattern": "data-testid=\"resultItemLink\"[^>]*>\\s*<a href=\"(?<url>[^\"]+)\"[^>]*>\\s*<div data-testid=\"product-summary-title\"[^>]*>(?<title>[^<]+)</div>(?:(?!data-testid=\"resultItemLink\").)*?data-testid=\"detailed-price-info-price\"[^>]*>(?:(?!</div>).)*?(?<price>\\d[\\d.]*,\\d{2})\\s*€",
+      "notes": "German comparison site. Prices are read from the search results (product pages are behind a bot check). They come from German shops; not every shop delivers outside Germany, so check delivery on the offer page."
     }
   ],
 

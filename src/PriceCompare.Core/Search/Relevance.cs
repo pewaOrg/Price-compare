@@ -8,6 +8,14 @@ public static class Relevance
 {
     private const double RequiredShare = 0.6;
 
+    /// <summary>
+    /// Title first; some shops use part numbers as titles ("AMD 100-100000651POF"), so the start of
+    /// the product description counts too.
+    /// </summary>
+    public static bool Matches(string query, Models.Offer offer) =>
+        Matches(query, offer.Title)
+        || (!string.IsNullOrWhiteSpace(offer.MatchText) && Matches(query, offer.MatchText));
+
     public static bool Matches(string query, string title)
     {
         if (string.IsNullOrWhiteSpace(title))

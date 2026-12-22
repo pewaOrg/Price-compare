@@ -20,7 +20,22 @@ public sealed record JsonLdProduct(
     string? Url,
     IReadOnlyList<JsonLdOffer> Offers,
     decimal? LowPrice,
-    string? LowPriceCurrency);
+    string? LowPriceCurrency,
+    IReadOnlyList<string>? Identifiers = null,
+    string? Description = null)
+{
+    /// <summary>True if this product's id, SKU or URL appears in the page URL (picks the right variant on a page).</summary>
+    public bool BelongsTo(Uri page)
+    {
+        var path = page.AbsolutePath.TrimEnd('/');
+        if (Url is not null && Uri.TryCreate(page, Url, out var own) && string.Equals(own.AbsolutePath.TrimEnd('/'), path, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return Identifiers?.Any(id => id.Length >= 5 && path.Contains(id, StringComparison.OrdinalIgnoreCase)) == true;
+    }
+}
 
 /// <summary>
 /// Reads schema.org Product / Offer / AggregateOffer data from &lt;script type="application/ld+json"&gt; blocks.
@@ -38,7 +53,7 @@ public static partial class JsonLdExtractor
         MaxDepth = 64,
     };
 
-    private static readonly string[] ContainerProperties = ["@graph", "mainEntity", "itemListElement", "item", "hasVariant"];
+    private static readonly string[] ContainerProperties = ["@graph", "mainEntity", "itemListElement", "item", "hasVariant", "object"];
 
     public static IReadOnlyList<JsonLdProduct> ExtractProducts(string html)
     {
@@ -119,12 +134,21 @@ public static partial class JsonLdExtractor
         }
 
         var name = GetString(product, "name");
+        var identifiers = new[] { "productID", "sku", "mpn", "gtin13", "@id" }
+            .Select(key => GetString(product, key))
+            .Where(v => !string.IsNullOrWhiteSpace(v))
+            .Select(v => v!.Contains('#') ? v[(v.LastIndexOf('#') + 1)..] : v!)
+            .Distinct()
+            .ToList();
+
         return new JsonLdProduct(
             name is null ? null : WebUtility.HtmlDecode(name).Trim(),
             GetString(product, "url"),
             offers,
             lowPrice,
-            lowCurrency);
+            lowCurrency,
+            identifiers,
+            PlainText(GetString(product, "description"), 400));
     }
 
     private static void CollectOffers(JsonElement element, List<JsonLdOffer> offers, ref decimal? lowPrice, ref string? lowCurrency, int depth)
@@ -281,6 +305,20 @@ public static partial class JsonLdExtractor
 
     private static IEnumerable<JsonElement> AsItems(JsonElement element) =>
         element.ValueKind == JsonValueKind.Array ? element.EnumerateArray().ToList() : new List<JsonElement> { element };
+
+    [GeneratedRegex("<[^>]+>")]
+    private static partial Regex TagRx();
+
+    internal static string? PlainText(string? html, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(html))
+        {
+            return null;
+        }
+
+        var text = Regex.Replace(WebUtility.HtmlDecode(TagRx().Replace(html, " ")), @"\s+", " ").Trim();
+        return text.Length > maxLength ? text[..maxLength] : text;
+    }
 
     private static IEnumerable<string?> ReadCountries(JsonElement country) => country.ValueKind switch
     {

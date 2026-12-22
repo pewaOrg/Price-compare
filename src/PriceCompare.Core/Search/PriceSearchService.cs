@@ -32,7 +32,10 @@ public sealed class PriceSearchService(IEnumerable<IOfferProvider> providers)
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        return new SearchOutcome(context.Query, context.Country, Merge(results.SelectMany(r => r.Offers)), results);
+        var merged = Merge(results.SelectMany(r => r.Offers));
+        var kept = settings.HidePriceOutliers ? WithoutPriceOutliers(merged) : merged;
+
+        return new SearchOutcome(context.Query, context.Country, kept, results, merged.Count - kept.Count);
     }
 
     private static async Task<ProviderResult> RunProviderAsync(
@@ -61,7 +64,7 @@ public sealed class PriceSearchService(IEnumerable<IOfferProvider> providers)
                 var offers = await provider.SearchAsync(context, timeout.Token).ConfigureAwait(false);
                 var filtered = offers
                     .Where(o => o.Price > 0)
-                    .Where(o => !context.Settings.HideUnrelatedResults || Relevance.Matches(context.Query, o.Title))
+                    .Where(o => !context.Settings.HideUnrelatedResults || Relevance.Matches(context.Query, o))
                     .ToList();
 
                 result = new ProviderResult(provider.Id, provider.Name, ProviderState.Ok, filtered, stopwatch.Elapsed,
@@ -84,6 +87,25 @@ public sealed class PriceSearchService(IEnumerable<IOfferProvider> providers)
 
         progress?.Report(result);
         return result;
+    }
+
+    public const decimal OutlierFactor = 3m;
+
+    /// <summary>
+    /// Drops offers costing more than 3x the lower-quartile price. A search for a CPU also finds complete PCs
+    /// with that CPU; those sit far above the cluster of real offers. Needs at least 4 offers to judge.
+    /// </summary>
+    public static IReadOnlyList<Offer> WithoutPriceOutliers(IReadOnlyList<Offer> offers)
+    {
+        if (offers.Count < 4)
+        {
+            return offers;
+        }
+
+        var prices = offers.Select(o => o.Price).Order().ToList();
+        var lowerQuartile = prices[(prices.Count - 1) / 4];
+        var limit = lowerQuartile * OutlierFactor;
+        return offers.Where(o => o.Price <= limit).ToList();
     }
 
     /// <summary>Removes duplicates (same shop + same link) and sorts by total price, unknown shipping last on ties.</summary>

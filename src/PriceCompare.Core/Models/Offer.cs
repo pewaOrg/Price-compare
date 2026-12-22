@@ -28,6 +28,9 @@ public sealed record Offer
     /// <summary>Free text about delivery or how the shipping cost was determined.</summary>
     public string? ShippingNote { get; init; }
 
+    /// <summary>Extra text (e.g. the shop's product description) used only to judge relevance, not shown.</summary>
+    public string? MatchText { get; init; }
+
     public decimal Total => Price + (ShippingCost ?? 0m);
 
     public bool ShippingKnown => ShippingCost.HasValue;

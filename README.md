@@ -10,10 +10,10 @@ Default delivery country is **Belgium**; switch to the Netherlands, Luxembourg, 
 |---|---|---|
 | **bol.com** | Search page, then schema.org JSON-LD on product pages | BE/NL. Free shipping from €25, else €2.99. Partner sellers include shipping in their price. |
 | **Coolblue** | Same | BE/NL. Free delivery. |
-| **MediaMarkt** | Same | BE only. Shipping fee shown as "?" (check at checkout). |
+| **MediaMarkt** | Same | BE only. Marketplace sellers usually state their shipping on the page; otherwise "?". |
 | **Alternate** | Same | BE. Shipping fee shown as "?". |
-| **Tweakers Pricewatch** | Comparison site, reads the product's lowest price | Open the link for the full list of shops and their shipping. |
-| **idealo.de** | German comparison site, reads the product's lowest price | Searched for every delivery country. Prices are from German shops, and not all of them ship abroad, so check delivery on the offer page. |
+| **Tweakers Pricewatch** | Off by default | Tweakers shows a cookie-consent page (DPG Media) to anything that isn't a full browser, so searches never reach the results. |
+| **idealo.de** | German comparison site, reads the lowest price per product from its search results | Product pages are behind a bot check, so the price is "from" and shipping is "?". Prices come from German shops and not all of them ship abroad. |
 | **Amazon EU** (Hagglezon-style) | Finds the product (ASIN) on your local Amazon, then checks the same ASIN on amazon.com.be / .nl / .de / .fr / .it / .es | Shipping rules per store to BE/NL, for items sold and shipped by Amazon. Each row links to Hagglezon. |
 | **Google Shopping** | Through [SerpApi](https://serpapi.com/google-shopping-api) | Optional. Needs an API key; the free plan has 250 searches/month. Broadest coverage. |
 
@@ -29,7 +29,9 @@ All sources run in parallel, each with its own time limit. Results stream in as 
 
 - **Total** = price + shipping to the selected country. The cheapest offer with a known shipping cost is highlighted in green.
 - **Shipping "?"** means the cost couldn't be determined; the total then shows `+ ?`. Hover the cell for details.
-- Results whose title doesn't contain most of your search words (accessories, unrelated items) are hidden. You can turn this off in Settings.
+- Results whose title doesn't contain most of your search words (accessories, unrelated items) are hidden. A model number such as `5800X3D` must always match, so a search for it won't show the 9800X3D.
+- Complete systems and bundles (priced over 3x the typical price for the search, e.g. gaming PCs that contain the CPU you searched) are hidden. The status line says how many.
+- Both filters can be turned off in Settings.
 
 ## Settings
 
@@ -56,6 +58,10 @@ Shops change their HTML now and then. Most fixes and new shops only need `shops.
 - `productLinkPattern`: a regex that finds product links on the search page. Group 1 is the URL (relative is fine).
 - `shipping`: per country. A country without a rule means the shop is skipped for that country. `fee: null` = unknown.
 - `isAggregator: true` for comparison sites where offers on the page belong to other sellers.
+- `searchResultPattern`: instead of opening product pages, read title and price straight from the search page (named groups `url`, `title`, `price`). Used for idealo.
+- `matchTextPattern`: extra text from the product page (group 1) used only for relevance, for shops that title products by part number (MediaMarkt: "AMD 100-100000651POF Processor").
+
+The built-in list has a `catalogVersion`. When a new app version ships a newer list, your `shops.json` is replaced automatically and the old one kept as `shops.v<N>.bak.json`.
 
 The shop must publish schema.org `Product` JSON-LD on its product pages. Most large shops do, because Google uses it.
 
@@ -78,6 +84,13 @@ dotnet run --project tests/PriceCompare.Core.Tests     # offline tests, exit cod
 dotnet run --project src/PriceCompare.App
 ```
 
+Debug a shop from the command line. `--dump` saves every downloaded page plus a request log, `--all` turns the filters off, and `--replay` re-runs a search offline against a saved dump:
+
+```powershell
+dotnet run --project src/PriceCompare.Cli -- --query "5800X3D" --dump C:\Temp\pc-dump --all
+dotnet run --project src/PriceCompare.Cli -- --query "5800X3D" --replay C:\Temp\pc-dump
+```
+
 Publish a single-file exe:
 
 ```powershell
@@ -95,6 +108,7 @@ src/PriceCompare.Core/          platform-independent logic (net8.0)
   Providers/                    shop (JSON-LD), Amazon EU, Google Shopping (SerpApi)
   Search/                       parallel search, relevance filter, merge and sort
 src/PriceCompare.App/           WPF UI (net8.0-windows)
+src/PriceCompare.Cli/           command-line search: smoke tests, --dump and --replay for debugging
 tests/PriceCompare.Core.Tests/  dependency-free test runner with HTML/JSON fixtures
 ```
 

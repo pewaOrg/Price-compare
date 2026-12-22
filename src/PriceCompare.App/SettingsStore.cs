@@ -63,14 +63,30 @@ public sealed class SettingsStore
     }
 
     /// <summary>Loads the user's shops.json, creating it from the built-in defaults on first run.</summary>
-    public ShopCatalogFile LoadCatalog(out string? warning)
+    public ShopCatalogFile LoadCatalog(out string? warning) => LoadCatalog(out warning, out _);
+
+    /// <param name="info">Set when the user's shops.json was replaced by a newer built-in version.</param>
+    public ShopCatalogFile LoadCatalog(out string? warning, out string? info)
     {
         warning = null;
+        info = null;
         EnsureShopsFile();
 
         try
         {
-            return ShopCatalog.Parse(File.ReadAllText(ShopsPath));
+            var catalog = ShopCatalog.Parse(File.ReadAllText(ShopsPath));
+            var builtIn = ShopCatalog.LoadDefault();
+
+            if (catalog.CatalogVersion < builtIn.CatalogVersion)
+            {
+                var backup = Path.Combine(Folder, $"shops.v{catalog.CatalogVersion}.bak.json");
+                File.Copy(ShopsPath, backup, overwrite: true);
+                File.WriteAllText(ShopsPath, ShopCatalog.DefaultJson());
+                info = $"Shop list updated to version {builtIn.CatalogVersion}. Your previous shops.json was saved as {Path.GetFileName(backup)}.";
+                return builtIn;
+            }
+
+            return catalog;
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
         {

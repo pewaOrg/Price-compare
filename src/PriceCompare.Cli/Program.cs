@@ -16,6 +16,7 @@ namespace PriceCompare.Cli;
 /// SERPAPI_KEY environment variable enables Google Shopping.
 /// --dump saves every downloaded page plus a request log, to debug shop patterns.
 /// --all shows results the relevance filter would hide.
+/// --replay folder re-runs the search against a saved --dump instead of the live sites (offline debugging).
 /// </summary>
 public static class Program
 {
@@ -35,11 +36,14 @@ public static class Program
             Country = Arg(args, "--country") ?? "BE",
             SerpApiKey = Environment.GetEnvironmentVariable("SERPAPI_KEY"),
             HideUnrelatedResults = !args.Contains("--all"),
+            HidePriceOutliers = !args.Contains("--all"),
             TimeoutSeconds = 45,
         };
 
         var dump = Arg(args, "--dump");
-        using var inner = new HttpFetcher();
+        var replay = Arg(args, "--replay");
+        using var http = new HttpFetcher();
+        IHttpFetcher inner = replay is null ? http : ReplayFetcher.Load(replay);
         var fetcher = new RecordingFetcher(inner, dump);
 
         var service = new PriceSearchService(ProviderFactory.CreateAll(ShopCatalog.LoadDefault(), fetcher));
@@ -77,7 +81,8 @@ public static class Program
         var sb = new StringBuilder();
         sb.AppendLine($"## Price Compare: \"{outcome.Query}\", delivery to {outcome.Country.Name}");
         sb.AppendLine();
-        sb.AppendLine($"{outcome.Offers.Count} offers in {elapsed.TotalSeconds:0.0}s, {log.Count} HTTP requests.");
+        sb.AppendLine($"{outcome.Offers.Count} offers in {elapsed.TotalSeconds:0.0}s, {log.Count} HTTP requests"
+                      + (outcome.HiddenOutliers > 0 ? $", {outcome.HiddenOutliers} complete systems/bundles hidden." : "."));
         sb.AppendLine();
 
         sb.AppendLine("### Results (cheapest total first)");
@@ -133,6 +138,41 @@ public static class Program
         var i = Array.IndexOf(args, name);
         return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
     }
+}
+
+/// <summary>Serves pages from a --dump folder: requests.log maps each URL to its numbered file.</summary>
+internal sealed partial class ReplayFetcher : IHttpFetcher
+{
+    private readonly Dictionary<string, string> _files = new(StringComparer.OrdinalIgnoreCase);
+
+    [GeneratedRegex(@"^(\d+)\s+200\s.*?\s(https?://\S+)\s*$")]
+    private static partial Regex LogLineRx();
+
+    public static ReplayFetcher Load(string folder)
+    {
+        var fetcher = new ReplayFetcher();
+        foreach (var line in File.ReadAllLines(Path.Combine(folder, "requests.log")))
+        {
+            var m = LogLineRx().Match(line);
+            if (!m.Success)
+            {
+                continue;
+            }
+
+            var file = Directory.GetFiles(folder, $"{m.Groups[1].Value}_*.html").FirstOrDefault();
+            if (file is not null)
+            {
+                fetcher._files[m.Groups[2].Value] = file;
+            }
+        }
+
+        return fetcher;
+    }
+
+    public Task<string> GetStringAsync(Uri uri, string acceptLanguage, CancellationToken cancellationToken) =>
+        _files.TryGetValue(uri.AbsoluteUri, out var file)
+            ? File.ReadAllTextAsync(file, cancellationToken)
+            : throw new FetchException(uri, 404);
 }
 
 /// <summary>Logs every request (status, size, time) and optionally saves response bodies for debugging.</summary>

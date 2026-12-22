@@ -16,6 +16,12 @@ public sealed class AppSettings
     /// <summary>Hide results whose title doesn't contain most of the search words.</summary>
     public bool HideUnrelatedResults { get; set; } = true;
 
+    /// <summary>
+    /// Hide offers priced over 3x the typical price for the search: complete PCs, bundles and sets that
+    /// merely contain the searched product.
+    /// </summary>
+    public bool HidePriceOutliers { get; set; } = true;
+
     /// <summary>Provider ids switched off in Settings.</summary>
     public List<string> DisabledProviders { get; set; } = [];
 
@@ -32,6 +38,7 @@ public sealed class AppSettings
         MaxProductsPerShop = MaxProductsPerShop,
         TimeoutSeconds = TimeoutSeconds,
         HideUnrelatedResults = HideUnrelatedResults,
+        HidePriceOutliers = HidePriceOutliers,
         DisabledProviders = [.. DisabledProviders],
         SerpApiKey = SerpApiKey,
     };

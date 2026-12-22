@@ -21,4 +21,5 @@ public sealed record SearchOutcome(
     string Query,
     Country Country,
     IReadOnlyList<Offer> Offers,
-    IReadOnlyList<ProviderResult> Providers);
+    IReadOnlyList<ProviderResult> Providers,
+    int HiddenOutliers = 0);

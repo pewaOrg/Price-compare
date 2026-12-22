@@ -24,6 +24,18 @@ public sealed class ShopDefinition
     /// <summary>Regex that finds product links on the search page. Group 1 (or the whole match) is the URL.</summary>
     public string ProductLinkPattern { get; set; } = "";
 
+    /// <summary>
+    /// Alternative to ProductLinkPattern: regex over the search page with named groups url, title and price,
+    /// for sites that show prices in their search results but block product pages.
+    /// </summary>
+    public string? SearchResultPattern { get; set; }
+
+    /// <summary>
+    /// Optional regex over a product page whose group 1 is extra text naming the product (e.g. a description
+    /// block), used only for relevance when the shop titles products by part number.
+    /// </summary>
+    public string? MatchTextPattern { get; set; }
+
     /// <summary>Overrides the global "products per shop" setting.</summary>
     public int? MaxProducts { get; set; }
 
@@ -81,6 +93,9 @@ public sealed class AmazonConfig
 
 public sealed class ShopCatalogFile
 {
+    /// <summary>Bumped when the built-in catalog changes, so the app can refresh the user's copy.</summary>
+    public int CatalogVersion { get; set; } = 1;
+
     public List<ShopDefinition> Shops { get; set; } = [];
 
     public AmazonConfig Amazon { get; set; } = new();
@@ -117,18 +132,35 @@ public static class ShopCatalog
                 throw new InvalidDataException("Every shop in shops.json needs an id and a name.");
             }
 
-            if (shop.Enabled && string.IsNullOrWhiteSpace(shop.ProductLinkPattern))
+            if (shop.Enabled && string.IsNullOrWhiteSpace(shop.ProductLinkPattern) && string.IsNullOrWhiteSpace(shop.SearchResultPattern))
             {
-                throw new InvalidDataException($"Shop '{shop.Id}' has no productLinkPattern.");
+                throw new InvalidDataException($"Shop '{shop.Id}' needs a productLinkPattern or a searchResultPattern.");
             }
 
-            try
+            foreach (var (field, pattern) in new[] { ("productLinkPattern", shop.ProductLinkPattern), ("searchResultPattern", shop.SearchResultPattern), ("matchTextPattern", shop.MatchTextPattern) })
             {
-                _ = new System.Text.RegularExpressions.Regex(shop.ProductLinkPattern);
+                if (string.IsNullOrWhiteSpace(pattern))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    _ = new System.Text.RegularExpressions.Regex(pattern);
+                }
+                catch (ArgumentException ex)
+                {
+                    throw new InvalidDataException($"Shop '{shop.Id}' has an invalid {field}: {ex.Message}");
+                }
             }
-            catch (ArgumentException ex)
+
+            if (!string.IsNullOrWhiteSpace(shop.SearchResultPattern))
             {
-                throw new InvalidDataException($"Shop '{shop.Id}' has an invalid productLinkPattern: {ex.Message}");
+                var groups = new System.Text.RegularExpressions.Regex(shop.SearchResultPattern).GetGroupNames();
+                if (!new[] { "url", "title", "price" }.All(groups.Contains))
+                {
+                    throw new InvalidDataException($"Shop '{shop.Id}': searchResultPattern needs the named groups url, title and price.");
+                }
             }
         }
 
